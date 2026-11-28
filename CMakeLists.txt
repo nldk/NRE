@@ -18,16 +18,69 @@ endif()
 # The *-unsafe presets in CMakePresets.json turn it on.
 option(NRE_UNSAFE_API "Build and export NRE::Unsafe: raw Vulkan/GLFW handles from inside the renderer" OFF)
 
-# ---------------------------------------------------------------------------
-# System dependencies
-# ---------------------------------------------------------------------------
-find_package(Vulkan 1.3 REQUIRED)
-find_package(glfw3 3.4 REQUIRED)
+include(FetchContent)
 
 # ---------------------------------------------------------------------------
-# Fetched dependencies
+# Vulkan: pinned headers, the system's loader
+#
+# The headers are fetched (vk-bootstrap needs 1.4 types, the renderer needs vk_enum_string_helper.h from
+# Vulkan-Utility-Libraries), so the system only needs a Vulkan loader, of any version, and a 1.3 driver.
+# A SOURCE_SUBDIR without a CMakeLists.txt makes FetchContent only download them, without adding any targets.
 # ---------------------------------------------------------------------------
-include(FetchContent)
+set(NRE_VULKAN_HEADERS_VERSION 1.4.363)
+FetchContent_Declare(
+    VulkanHeaders
+    GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+    GIT_TAG        v${NRE_VULKAN_HEADERS_VERSION}
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  headers-only
+)
+FetchContent_Declare(
+    VulkanUtilityLibraries
+    GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Utility-Libraries.git
+    GIT_TAG        v${NRE_VULKAN_HEADERS_VERSION}
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  headers-only
+)
+FetchContent_MakeAvailable(VulkanHeaders VulkanUtilityLibraries)
+
+# A normal variable wins over the cache (CMP0125), so FindVulkan takes these headers and Vulkan::Vulkan /
+# Vulkan::Headers (also used by vk-bootstrap) point at them, even in a build tree that cached the system's.
+set(Vulkan_INCLUDE_DIR ${vulkanheaders_SOURCE_DIR}/include)
+# Without the dev package there's only libvulkan.so.1 (no libvulkan.so symlink); linking that directly is fine.
+if(UNIX AND NOT APPLE)
+    find_library(Vulkan_LIBRARY NAMES vulkan libvulkan.so.1)
+endif()
+find_package(Vulkan 1.3 REQUIRED)
+
+# ---------------------------------------------------------------------------
+# GLFW: the system's if it's 3.4 or newer, otherwise built from source and linked in statically. Building it
+# needs the X11 and Wayland development packages (see README.md); GLFW_BUILD_X11 / GLFW_BUILD_WAYLAND turn either off.
+# ---------------------------------------------------------------------------
+find_package(glfw3 3.4 QUIET)
+if(NOT glfw3_FOUND)
+    message(STATUS "GLFW 3.4+ not found on the system: building it from source")
+    FetchContent_Declare(
+        glfw
+        GIT_REPOSITORY https://github.com/glfw/glfw.git
+        GIT_TAG        3.4
+        GIT_SHALLOW    TRUE
+        SYSTEM
+    )
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
+    # Static, so librenderer.so doesn't need a libglfw next to it. GLFW's own option, so the global
+    # BUILD_SHARED_LIBS is left alone.
+    set(GLFW_LIBRARY_TYPE STATIC CACHE STRING "" FORCE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    FetchContent_MakeAvailable(glfw)
+endif()
+
+# ---------------------------------------------------------------------------
+# Other fetched dependencies
+# ---------------------------------------------------------------------------
 
 FetchContent_Declare(
     vk_bootstrap
@@ -82,6 +135,12 @@ set(VK_BOOTSTRAP_TEST OFF CACHE BOOL "" FORCE)
 # GLM is header-only; skip its optional static library and tests.
 set(GLM_BUILD_LIBRARY OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_TESTS   OFF CACHE BOOL "" FORCE)
+
+# fastgltf uses an installed simdjson without checking its version, and librenderer.so would then need that
+# libsimdjson.so at runtime. So it always uses its own copy, unless set to OFF on the command line.
+if(NOT DEFINED CMAKE_DISABLE_FIND_PACKAGE_simdjson)
+    set(CMAKE_DISABLE_FIND_PACKAGE_simdjson ON)
+endif()
 
 # fastgltf (and the simdjson it downloads) are static libs that end up inside
 # librenderer.so, so they must be position-independent too.
@@ -224,6 +283,8 @@ endforeach()
 add_custom_target(renderer_builtin_shaders DEPENDS ${NRE_BUILTIN_SHADER_OUTPUTS})
 add_dependencies(renderer renderer_builtin_shaders)
 target_include_directories(renderer PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+# vulkan/vk_enum_string_helper.h, from the fetched Vulkan-Utility-Libraries.
+target_include_directories(renderer SYSTEM PRIVATE ${vulkanutilitylibraries_SOURCE_DIR}/include)
 
 target_link_libraries(renderer
     PRIVATE

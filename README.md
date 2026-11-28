@@ -17,25 +17,32 @@ Apps that only use the public headers need C++23 (`std::expected`), not C++26.
 
 ### System packages
 
-These have to be installed; CMake finds them with `find_package`.
-
 | What | Version | Used for |
 |---|---|---|
-| Vulkan headers + loader | 1.4 headers, 1.3+ loader/driver | `find_package(Vulkan 1.3)`; vk-bootstrap uses 1.4 types |
-| Vulkan-Utility-Libraries | same as the headers | `vk_enum_string_helper.h` |
-| glslc (shaderc) | any | Compiling the built-in and example shaders |
-| GLFW | 3.4+ | Window and input |
+| Vulkan loader | any (`libvulkan.so.1`; the dev package isn't needed) | Linked by `librenderer.so` |
+| GPU driver | Vulkan 1.3 | Running it |
+| glslc (shaderc) | any with `--target-env=vulkan1.3` | Compiling the built-in and example shaders |
+| GLFW | 3.4+, optional | Window and input. Without it (or with an older one) CMake builds GLFW 3.4 from source |
+| X11 + Wayland dev packages | only when GLFW is built from source | GLFW's X11 and Wayland backends. Turn one off with `-DGLFW_BUILD_X11=OFF` / `-DGLFW_BUILD_WAYLAND=OFF` |
 | Vulkan validation layers | optional | Validation in Debug builds (`RENDERER_ENABLE_VALIDATION`) |
+
+The Vulkan headers aren't taken from the system: they're fetched (see below), so an older SDK or distro package
+works.
 
 On Arch:
 
 ```sh
-sudo pacman -S gcc cmake ninja vulkan-headers vulkan-icd-loader vulkan-utility-libraries shaderc glfw \
-               vulkan-validation-layers
+sudo pacman -S gcc cmake ninja vulkan-icd-loader shaderc glfw vulkan-validation-layers
 ```
 
-On Ubuntu 24.04 the distro versions are too old (GCC, CMake and the Vulkan headers). See
-`scripts/release/Dockerfile.linux` for a working setup.
+On Ubuntu 24.04 / Debian (GLFW from source; GCC 15 from the `ubuntu-toolchain-r/test` PPA, a recent CMake from
+Kitware):
+
+```sh
+sudo apt install ninja-build libvulkan1 glslc \
+    libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+    libwayland-dev libxkbcommon-dev wayland-protocols pkg-config
+```
 
 ### Fetched by CMake
 
@@ -44,10 +51,13 @@ statically into `librenderer.so` and not exported, except GLM, which is in the p
 
 | Library | Version | Used for |
 |---|---|---|
+| [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | 1.4.363 | Vulkan API headers (vk-bootstrap uses 1.4 types) |
+| [Vulkan-Utility-Libraries](https://github.com/KhronosGroup/Vulkan-Utility-Libraries) | 1.4.363 | `vk_enum_string_helper.h` (headers only) |
+| [GLFW](https://github.com/glfw/glfw) | 3.4 | Only when the system has no GLFW 3.4+ |
 | [vk-bootstrap](https://github.com/charles-lunarg/vk-bootstrap) | `558b002` (main, 2026-10-07) | Instance, device and swapchain setup |
 | [VulkanMemoryAllocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) | 3.3.0 | GPU memory allocation |
 | [GLM](https://github.com/g-truc/glm) | 1.0.1 | Math (public API) |
-| [fastgltf](https://github.com/spnda/fastgltf) | 0.9.1 | glTF loading (downloads simdjson itself) |
+| [fastgltf](https://github.com/spnda/fastgltf) | 0.9.1 | glTF loading. Bundles its own simdjson, even when one is installed (`-DCMAKE_DISABLE_FIND_PACKAGE_simdjson=OFF` uses the system's) |
 | [tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) | 2.0.0rc13 | OBJ loading |
 | [stb_image](https://github.com/nothings/stb) | `31c1ad3` | Texture loading |
 
