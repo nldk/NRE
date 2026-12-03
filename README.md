@@ -3,6 +3,12 @@
 A Vulkan renderer built as a shared library (`librenderer.so`), with a C API (`libnre_c`, `include/nre.h`) and
 [bindings for other languages](bindings/README.md).
 
+## How this was made
+
+I wrote the core of the renderer myself: Vulkan setup, shaders, the pipeline, buffers, model loading, descriptor
+sets, textures and the skybox. Most of what came after was built with AI (Claude Code), including the C API, the
+language bindings, PBR lighting and these docs. Commits made with Claude are marked `Co-Authored-By: Claude`.
+
 ## Dependencies
 
 ### Toolchain
